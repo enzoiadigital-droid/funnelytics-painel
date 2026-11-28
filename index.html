@@ -45,6 +45,21 @@ aside{width:var(--side-w);flex:none;background:var(--side);border-right:1px soli
 .dot{width:7px;height:7px;border-radius:50%;background:var(--line2);flex:none}
 .dot.live{background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.18)}
 .nav .vazio{padding:4px 12px;font-size:12.5px;color:var(--tx3)}
+.nav .pg{display:flex;align-items:center;gap:6px;width:100%;margin-top:4px;padding:5px 10px 5px 12px;border:0;background:none;border-radius:8px;color:var(--tx3);font-size:12px;font-weight:600;text-align:left}
+.nav .pg:hover{background:var(--hover);color:var(--tx2)}
+.nav .pg .ar{width:10px;flex:none;font-size:10px}
+.nav .pg .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav .pg .q{font-size:11px;color:var(--tx3);font-weight:500}
+.nav .pg.arq{font-style:italic}
+.nav .pgc{margin-left:10px;border-left:1px solid var(--line);padding-left:4px}
+.nav .fnw{position:relative}
+.nav .fnw .fn{padding-right:30px}
+.nav .fn small{display:block;font-size:11px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis}
+.nav .pin{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:24px;height:24px;border:0;border-radius:6px;background:none;color:var(--tx3);font-size:13px;opacity:0;cursor:pointer}
+.nav .fnw:hover .pin,.nav .pin:focus-visible{opacity:1}
+.nav .pin:hover{background:var(--card2);color:var(--warn)}
+.nav .fnw.fix .pin{opacity:1;color:var(--warn)}
+@media (hover:none){.nav .pin{opacity:.6}}
 .side-foot{border-top:1px solid var(--line);padding:10px}
 .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:12px 24px;background:rgba(9,11,16,.82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .crumb{min-width:0;color:var(--tx2);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -184,6 +199,7 @@ tr.bump td{padding-top:0;color:var(--tx2);font-size:13px}
 .ft td.nm a{font-weight:600}
 .ft td.nm small{display:block;color:var(--tx3);font-size:12px;font-weight:400}
 .ft .op td{background:transparent;color:var(--tx3);font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;padding-top:18px;text-align:left}
+.ft .prod td{background:transparent;color:var(--tx2);font-size:12.5px;font-weight:600;padding:10px 12px 4px;text-align:left;border-bottom:0}
 
 /* config */
 .etp{display:grid;grid-template-columns:32px 1fr auto;gap:12px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
@@ -243,6 +259,26 @@ const API = 'https://fllhjovsewrjjrvvyzcz.supabase.co';
 const KEY = 'sb_publishable_rAIcCcmMXLQsakKWyCtxFQ_cFbtYk4T';
 const SCRIPT = e => `<script src="${API}/functions/v1/f?e=${e.id}${e.passos ? '&passos=1' : ''}${e.conta_links ? '&links=1' : ''}" async><\/script>`;
 const ehPagina = f => f && f.tipo === 'pagina';
+// Organização (2026-11-28): funil tem produto, pode ser fixado (★) e arquivado (ativo = false; some do menu e da
+// Visão geral, mas os dados ficam). No menu, o nome aparece sem o produto entre parênteses.
+const arquivado = f => f && f.ativo === false;
+const nomeCurto = f => {
+  if (!f || !f.produto) return f ? f.nome : '';
+  const p = f.produto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return f.nome.replace(new RegExp('\\s*\\(' + p + '\\)', 'i'), '').trim() || f.nome;
+};
+// produtos de uma lista de funis: os que têm fixado primeiro, depois os mais recentes; sem produto vai para "Outros"
+function porProduto(lista) {
+  const g = new Map();
+  lista.forEach(f => { const k = f.produto || 'Outros'; if (!g.has(k)) g.set(k, []); g.get(k).push(f); });
+  const rec = l => Math.max(0, ...l.map(f => new Date(f.ultimo_acesso || f.criado_em || 0).getTime()));
+  return [...g.entries()].map(([produto, funis]) => ({produto,
+      funis: funis.sort((a, b) => (b.fixado - a.fixado) || (new Date(b.ultimo_acesso || 0) - new Date(a.ultimo_acesso || 0)))}))
+    .sort((a, b) => (a.produto === 'Outros') - (b.produto === 'Outros') || (b.funis.some(f => f.fixado) - a.funis.some(f => f.fixado)) || rec(b.funis) - rec(a.funis));
+}
+// grupos do menu abertos/fechados (lembrado neste navegador)
+const FECH = (() => { try { return new Set(JSON.parse(ls.get('fy_fech') || '[]')); } catch { return new Set(); } })();
+function alternaGrupo(k) { FECH.has(k) ? FECH.delete(k) : FECH.add(k); ls.set('fy_fech', JSON.stringify([...FECH])); lateral(); }
 const WEBHOOK = k => `${API}/functions/v1/hotmart?k=${k}`;
 const LOGO = '<i><svg viewBox="0 0 32 32"><path d="M6 8h20l-8 9v7l-4 2v-9z" fill="#fff"/></svg></i>';
 const IC_REF = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>';
@@ -383,16 +419,27 @@ function syncPer() { $$('#seg button').forEach(b => b.classList.toggle('on', b.d
 
 function lateral() {
   const h = location.hash || '#/';
-  const porOp = INI.operacoes.map(o => ({...o, funis: INI.funis.filter(f => f.operacao === o.slug && !ehPagina(f)),
-                                          paginas: INI.funis.filter(f => f.operacao === o.slug && ehPagina(f))}));
+  const porOp = INI.operacoes.map(o => {
+    const fs = INI.funis.filter(f => f.operacao === o.slug && !ehPagina(f));
+    return {...o, ativos: fs.filter(f => !arquivado(f)), arquivados: fs.filter(arquivado),
+            paginas: INI.funis.filter(f => f.operacao === o.slug && ehPagina(f))};
+  });
+  const item = (f, sub) => `<div class="fnw${f.fixado ? ' fix' : ''}"><a class="fn ${st.funil === f.id && h.startsWith('#/f/') ? 'on' : ''}" href="#/f/${f.id}" title="${esc(f.nome)}">
+      <span class="dot ${aoVivo(f.ultimo_acesso) ? 'live' : ''}"></span><span class="t">${esc(nomeCurto(f))}${sub ? `<small>${esc(sub)}</small>` : ''}</span></a>
+      ${arquivado(f) ? '' : `<button class="pin" data-pin="${f.id}" title="${f.fixado ? 'Desafixar' : 'Fixar no topo do produto'}">${f.fixado ? '★' : '☆'}</button>`}</div>`;
+  // FECH guarda os grupos que a pessoa trocou: produto começa aberto, "Arquivados" começa fechado
+  const fechado = k => k.endsWith('|~arq') ? !FECH.has(k) : FECH.has(k);
+  const grupo = (k, rotulo, qtd, corpo, cls = '') => `<button class="pg${cls}" data-grp="${esc(k)}"><span class="ar">${fechado(k) ? '▸' : '▾'}</span><span class="t">${esc(rotulo)}</span><span class="q">${qtd}</span></button>
+      ${fechado(k) ? '' : `<div class="pgc">${corpo}</div>`}`;
   $('#side').innerHTML = `<div class="brand">${LOGO}Funnelytics</div>
     <nav class="nav">
       <a href="#/" class="${h === '#/' || h === '' ? 'on' : ''}"><span class="ic">◧</span>Visão geral</a>
-      ${porOp.map(o => `<div class="grp"><span>${esc(o.nome)}</span><span>${o.funis.length || ''}</span></div>
+      ${porOp.map(o => `<div class="grp"><span>${esc(o.nome)}</span><span>${o.ativos.length || ''}</span></div>
         <a class="fn ${h === '#/t/' + o.slug ? 'on' : ''}" href="#/t/${o.slug}"><span class="ic" style="width:7px">↗</span><span class="t">Tráfego${o.paginas.length ? ` <span class="tiny">· ${o.paginas.length} página(s)</span>` : ''}</span></a>
-        ${o.funis.length ? o.funis.map(f => `<a class="fn ${st.funil === f.id && h.startsWith('#/f/') ? 'on' : ''}" href="#/f/${f.id}" title="${esc(f.nome)}">
-          <span class="dot ${aoVivo(f.ultimo_acesso) ? 'live' : ''}"></span><span class="t">${esc(f.nome)}</span></a>`).join('')
-          : `<div class="vazio">nenhum funil</div>`}`).join('')}
+        ${o.ativos.length ? porProduto(o.ativos).map(p => grupo(o.slug + '|' + p.produto, p.produto, p.funis.length, p.funis.map(f => item(f)).join(''))).join('')
+          : `<div class="vazio">nenhum funil ativo</div>`}
+        ${o.arquivados.length ? grupo(o.slug + '|~arq', 'Arquivados', o.arquivados.length,
+            o.arquivados.map(f => item(f, f.produto || '')).join(''), ' arq') : ''}`).join('')}
       <div style="margin-top:12px"><button class="it" id="novoF"><span class="ic">＋</span>Novo funil</button></div>
     </nav>
     <div class="side-foot nav">
@@ -401,6 +448,14 @@ function lateral() {
       <button class="it" id="sair"><span class="ic">⎋</span>Sair</button>
     </div>`;
   $('#novoF').onclick = novoFunil;
+  $$('#side [data-grp]').forEach(b => b.onclick = () => alternaGrupo(b.dataset.grp));
+  $$('#side [data-pin]').forEach(b => b.onclick = async e => {
+    e.preventDefault(); e.stopPropagation();
+    const f = INI.funis.find(x => x.id === b.dataset.pin); if (!f) return;
+    b.disabled = true;
+    try { await rpc('editar_funil', {id: f.id, fixado: !f.fixado}); toast(f.fixado ? 'Desafixado' : 'Fixado ★'); cache.clear(); await recarregaIni(); if (!location.hash || location.hash === '#/') rota(); }
+    catch (err) { toast('Não deu para salvar', true); b.disabled = false; }
+  });
   $('#sair').onclick = () => { if (confirm('Sair do painel neste navegador?')) { ls.del('fy_chave'); CHAVE = null; telaLogin(); } };
   $$('#side a').forEach(a => a.addEventListener('click', () => document.body.classList.remove('menu')));
 }
@@ -485,9 +540,16 @@ async function telaGeral(silencioso) {
   const t = soma(r.funis), ta = soma(r.anterior);
   const cv = t.v ? 100 * t.s / t.v : null, cva = ta.v ? 100 * ta.s / ta.v : null;
   const vsTxt = `vs ${fdia(r.pde)}${r.pde !== r.pate ? '–' + fdia(r.pate) : ''}`;
-  const porOp = INI.operacoes.map(o => ({...o, funis: r.funis.filter(f => f.operacao === o.slug)})).filter(o => o.funis.length);
+  // arquivados não aparecem aqui; cada operação vem separada por produto, com os fixados primeiro
+  const info = id => INI.funis.find(x => x.id === id) || {};
+  const nArq = r.funis.filter(f => arquivado(info(f.funil_id))).length;
+  const porOp = INI.operacoes.map(o => {
+    const fs = r.funis.filter(f => f.operacao === o.slug && !arquivado(info(f.funil_id)))
+      .map(f => ({...f, produto: info(f.funil_id).produto, fixado: info(f.funil_id).fixado, ultimo_acesso: info(f.funil_id).ultimo_acesso}));
+    return {...o, funis: fs, produtos: porProduto(fs)};
+  }).filter(o => o.funis.length);
   $('#app').innerHTML = `
-    <div class="ph"><div class="t"><h1>Visão geral</h1><div class="sub">${periodoTxt()} · ${r.funis.length} funil(is)</div></div>
+    <div class="ph"><div class="t"><h1>Visão geral</h1><div class="sub">${periodoTxt()} · ${r.funis.length - nArq} funil(is) ativo(s)${nArq ? ` · ${nArq} arquivado(s)` : ''}</div></div>
       <button class="btn pri" id="novo">＋ Novo funil</button></div>
     <div class="kpis">
       ${kpi('Visitantes', n(t.v), `${delta(t.v, ta.v)}<span>${vsTxt}</span>`)}
@@ -498,15 +560,16 @@ async function telaGeral(silencioso) {
     ${porOp.length ? `<div class="card"><div class="card-h"><h2>Funis</h2><span class="sp"></span><span class="tiny">clique num funil para abrir</span></div>
       <div class="tbl"><table class="ft"><thead><tr><th class="l">Funil</th><th class="l">Visitantes por dia</th><th>Visitantes</th><th>Vendas</th><th>Conversão</th><th>Receita</th><th>vs anterior</th></tr></thead><tbody>
       ${porOp.map(o => `<tr class="op"><td colspan="7">${esc(o.nome)}</td></tr>
-        ${o.funis.map(f => {
-          const fi = INI.funis.find(x => x.id === f.funil_id) || {};
+        ${o.produtos.map(p => `<tr class="prod"><td colspan="7">${esc(p.produto)}</td></tr>${p.funis.map(f => {
+          const fi = info(f.funil_id);
           return `<tr class="click" data-href="#/f/${f.funil_id}">
-            <td class="l nm"><a href="#/f/${f.funil_id}"><span class="dot ${aoVivo(fi.ultimo_acesso) ? 'live' : ''}" style="display:inline-block;margin-right:8px;vertical-align:1px"></span>${esc(f.funil)}</a>
+            <td class="l nm"><a href="#/f/${f.funil_id}"><span class="dot ${aoVivo(fi.ultimo_acesso) ? 'live' : ''}" style="display:inline-block;margin-right:8px;vertical-align:1px"></span>${fi.fixado ? '<span style="color:var(--warn);margin-right:6px">★</span>' : ''}${esc(nomeCurto(fi.id ? fi : {nome: f.funil}))}</a>
               <small>${f.etapas} etapa(s) · ${fi.ultimo_acesso ? 'último acesso ' + haQuanto(fi.ultimo_acesso) : 'sem acessos ainda'}</small></td>
             <td class="l">${spark(r.series[f.funil_id] || [])}</td>
             <td>${n(f.visitantes)}</td><td><b>${n(f.vendas)}</b></td><td><span class="cv">${pct(f.conversao)}</span></td><td>${money(f.receita)}</td>
-            <td>${delta(f.vendas, (ant[f.funil_id] || {}).vendas) || '<span class="tiny">—</span>'}</td></tr>`; }).join('')}`).join('')}
-      </tbody></table></div></div>`
+            <td>${delta(f.vendas, (ant[f.funil_id] || {}).vendas) || '<span class="tiny">—</span>'}</td></tr>`; }).join('')}`).join('')}`).join('')}
+      </tbody></table></div>
+      ${nArq ? `<p class="tiny" style="margin:12px 0 0">${n(nArq)} funil(is) arquivado(s) não aparecem nesta lista, mas entram nos totais lá em cima. Eles ficam em “Arquivados” no menu.</p>` : ''}</div>`
     : `<div class="card empty"><b>Nenhum funil ainda</b>Crie um funil, cole o código em cada página e os acessos aparecem aqui.<br><br><button class="btn pri" id="novo2">＋ Criar o primeiro funil</button></div>`}
     ${r.sem_funil && r.sem_funil.vendas ? `<div class="card mt" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
       <span class="pill warn">${n(r.sem_funil.vendas)} venda(s) sem funil</span><span class="muted">${money(r.sem_funil.receita)} no período vieram de páginas sem o script.</span>
@@ -528,7 +591,7 @@ async function telaFunil(id, aba, silencioso) {
   if (!f) { await recarregaIni(); f = INI.funis.find(x => x.id === id); if (!f) { location.hash = '#/'; return; } }
   // página solta (ex.: bio): os números ficam na aba Tráfego; aqui só o código
   if (ehPagina(f) && aba !== 'config') { location.replace(`#/t/${f.operacao}`); return; }
-  crumb(`${esc(nomeOp(f.operacao))} / <b>${esc(f.nome)}</b>`);
+  crumb(`${esc(nomeOp(f.operacao))}${f.produto ? ' / ' + esc(f.produto) : ''} / <b>${esc(nomeCurto(f))}</b>${arquivado(f) ? ' <span class="pill" style="margin-left:6px">arquivado</span>' : ''}`);
   const vivo = aoVivo(f.ultimo_acesso);
   const abas = ehPagina(f) ? [['config', 'Código da página', '/config']]
     : [['resumo', 'Resumo', ''], ['origens', 'Origens (UTM)', '/origens'], ['vendas', 'Vendas', '/vendas'], ['config', 'Etapas e código', '/config']];
@@ -897,10 +960,14 @@ function abaConfig(f) {
       <div class="card"><div class="card-h"><h2>Funil</h2></div>
         <form class="form" id="ff">
           <label>Nome<input type="text" name="nome" value="${esc(f.nome)}"></label>
+          ${ehPagina(f) ? '' : `<label>Produto (agrupa no menu e na Visão geral)<input type="text" name="produto" list="prodsL" value="${esc(f.produto || '')}" placeholder="ex.: Guia do Sisu 2027">
+            <datalist id="prodsL">${[...new Set(INI.funis.filter(x => x.produto && x.operacao === f.operacao).map(x => x.produto))].map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
+          <label class="ck"><input type="checkbox" name="fixado" ${f.fixado ? 'checked' : ''}><span>Fixado <span class="tiny">(★ no topo do produto)</span></span></label>`}
           <label>Produtos da Hotmart só deste funil (IDs, opcional)
             <input type="text" name="prod" value="${esc((f.produtos_hotmart || []).join(', '))}" placeholder="ex.: 1234567, 7654321"></label>
           <p class="tiny" style="margin:0">Venda desses produtos que chegar sem rastreio entra neste funil. Use só se o produto não for vendido em outro funil.</p>
-          <div class="acts" style="margin:0;justify-content:space-between"><button type="button" class="btn sm ghost bad" id="delF">Excluir funil</button><button class="btn pri">Salvar</button></div>
+          <div class="acts" style="margin:0;justify-content:space-between"><span style="display:flex;gap:6px"><button type="button" class="btn sm ghost bad" id="delF">Excluir funil</button>
+            <button type="button" class="btn sm ghost" id="arqF" title="${arquivado(f) ? 'Volta para o menu e para a Visão geral' : 'Some do menu e da Visão geral; os dados ficam e o script continua contando'}">${arquivado(f) ? 'Desarquivar' : 'Arquivar'}</button></span><button class="btn pri">Salvar</button></div>
         </form></div>
       <div class="card"><div class="card-h"><h2>Como funciona</h2></div>
         <div class="step"><b>1</b><div>A linha registra cada acesso com as UTMs da URL e cria um id anônimo do visitante.</div></div>
@@ -922,8 +989,14 @@ function abaConfig(f) {
   $('#addE').onclick = () => editarEtapa(f.id, null);
   $('#ff').onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(e.target);
-    await rpc('editar_funil', {id: f.id, nome: fd.get('nome'), produtos_hotmart: String(fd.get('prod')).split(/[\s,;]+/).filter(Boolean)});
+    await rpc('editar_funil', {id: f.id, nome: fd.get('nome'), produtos_hotmart: String(fd.get('prod')).split(/[\s,;]+/).filter(Boolean),
+      ...(ehPagina(f) ? {} : {produto: String(fd.get('produto') || ''), fixado: fd.get('fixado') === 'on'})});
     toast('Salvo ✓'); cache.clear(); await recarregaIni(); rota();
+  };
+  $('#arqF').onclick = async () => {
+    const vai = !arquivado(f);
+    await rpc('editar_funil', {id: f.id, ativo: !vai, ...(vai ? {fixado: false} : {})});
+    toast(vai ? 'Arquivado: está em “Arquivados” no menu' : 'Desarquivado ✓'); cache.clear(); await recarregaIni(); rota();
   };
   $('#delF').onclick = async () => {
     if (prompt(`Excluir o funil "${f.nome}" e TODOS os acessos dele? Digite EXCLUIR para confirmar.`) !== 'EXCLUIR') return;
