@@ -104,6 +104,13 @@ input[type=date]{color-scheme:dark}
 .pill.bad,.pill.reembolsada,.pill.chargeback,.pill.disputa{background:var(--bad-soft);color:var(--bad)}
 .pill.warn,.pill.aguardando,.pill.atrasada{background:var(--warn-soft);color:var(--warn)}
 .pill .dot{width:6px;height:6px}
+details.cada{margin-top:14px}
+details.cada>summary{cursor:pointer;color:var(--tx2);font-weight:600;font-size:13px;padding:6px 2px;list-style:none}
+details.cada>summary::before{content:'▸ ';color:var(--tx3)}
+details.cada[open]>summary::before{content:'▾ '}
+.leg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:2px 0 8px;font-size:12px;color:var(--tx2)}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+td.melhor{color:var(--ok);font-weight:700}
 
 /* KPIs */
 .kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:14px}
@@ -603,6 +610,65 @@ function cardVsl(vsls) {
   }).join('');
 }
 
+// Teste A/B de VSLs: as versões do funil lado a lado (números do VTurb) + retenção sobreposta.
+// Aparece quando o funil tem 2 ou mais VSLs com dados do VTurb; os cards de cada VSL ficam num "ver cada VSL".
+const CORES_VSL = ['#7c5cff', '#22d3ee', '#34d399', '#fbbf24', '#f87171'];
+// % de quem deu play que ainda assistia depois de cada ponto de saída (cai no segundo em que a pessoa sai);
+// no pitch, a % é a mesma conta do "Viram o pitch" (saíram no pitch ou depois)
+function retencao(saidas) {
+  const tot = (saidas || []).reduce((a, x) => a + x.total_users, 0); let saiu = 0;
+  return tot ? [...saidas].sort((a, b) => a.timed - b.timed).map(x => { saiu += x.total_users; return {s: x.timed, v: 100 * (tot - saiu) / tot}; }) : [];
+}
+function noPitch(saidas, pitch) {
+  const tot = (saidas || []).reduce((a, x) => a + x.total_users, 0);
+  return tot ? 100 * saidas.filter(x => x.timed >= pitch).reduce((a, x) => a + x.total_users, 0) / tot : null;
+}
+function cardTesteVsl(vsls) {
+  const vs = (vsls || []).filter(v => v.vturb);
+  if (vs.length < 2) return '';
+  // "Vestibulando 2027 — V3 app + algoritmo (A/B quiz)" → "V3 app + algoritmo"
+  const curto = s => String(s || '').replace(/^.*? — /, '').replace(/\s*\(A\/B[^)]*\)\s*$/i, '') || s;
+  const r = vs.map((v, i) => {
+    const t = v.vturb, plays = Number(t.plays || 0);
+    return {v, nome: curto(v.vsl), cor: CORES_VSL[i % CORES_VSL.length], plays,
+      pitch: t.viram_pitch != null && plays ? 100 * t.viram_pitch / plays : null,
+      clique: plays ? 100 * Number(t.clicaram || 0) / plays : null,
+      tempo: t.tempo_medio != null ? Number(t.tempo_medio) : null,
+      conv: Number(t.conversoes || 0), receita: Number(t.receita || 0),
+      convPlay: plays ? 100 * Number(t.conversoes || 0) / plays : null};
+  });
+  const fy = vs.some(v => v.clicaram || v.vendas);   // venda separada por versão no Funnelytics (cupom ou src)
+  const melhor = k => { const xs = r.map(x => x[k]).filter(x => x != null); return xs.length > 1 ? Math.max(...xs) : null; };
+  const mb = {pitch: melhor('pitch'), clique: melhor('clique'), tempo: melhor('tempo'), convPlay: melhor('convPlay')};
+  const td = (x, k, txt) => `<td${mb[k] != null && x[k] === mb[k] && x[k] > 0 ? ' class="melhor"' : ''}>${txt}</td>`;
+  const minPlays = Math.min(...r.map(x => x.plays));
+  const aviso = minPlays < 100
+    ? `<span class="pill warn">amostra pequena: ${n(minPlays)} plays na versão com menos</span>`
+    : '<span class="tiny">a mais alta de cada coluna em verde</span>';
+  const linhas = r.filter(x => x.v.vturb.saidas && x.v.vturb.saidas.length)
+    .map(x => ({nome: x.nome, cor: x.cor, pitch: x.v.pitch_seg, pts: retencao(x.v.vturb.saidas),
+      vPitch: x.v.pitch_seg ? noPitch(x.v.vturb.saidas, x.v.pitch_seg) : null}));
+  const k = 'g' + (++gid); GRAFICOS.set(k, {tipo: 'linhas', linhas, H: 200});
+  return `<div class="card mt"><div class="card-h"><h2>Teste A/B das VSLs</h2><span class="sp"></span>${aviso}</div>
+    <div class="tbl"><table><thead><tr><th class="l">Versão</th><th>Plays</th><th>Viram o pitch</th><th>Clicaram no botão</th><th>Tempo médio</th><th>Conversões (VTurb)</th><th>Conversão por play</th>${fy ? '<th>Vendas (Funnelytics)</th>' : ''}</tr></thead><tbody>
+      ${r.map(x => `<tr><td class="l nm" title="${esc(x.v.vsl + ' · player ' + x.v.vsl_id)}"><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.cor};margin-right:8px"></i><b>${esc(x.nome)}</b>${x.v.duracao_seg ? `<div class="tiny">${mmss(x.v.duracao_seg)} de vídeo${x.v.pitch_seg ? ' · pitch em ' + mmss(x.v.pitch_seg) : ''}</div>` : ''}</td>
+        <td><b>${n(x.plays)}</b></td>
+        ${td(x, 'pitch', x.pitch != null ? `${pct(x.pitch)}<div class="tiny">${n(x.v.vturb.viram_pitch)}</div>` : '—')}
+        ${td(x, 'clique', x.clique != null ? `${pct(x.clique)}<div class="tiny">${n(x.v.vturb.clicaram)}</div>` : '—')}
+        ${td(x, 'tempo', x.tempo != null ? mmss(Math.round(x.tempo)) : '—')}
+        <td>${n(x.conv)}<div class="tiny">${money(x.receita)}</div></td>
+        ${td(x, 'convPlay', x.convPlay != null ? `<span class="cv">${pct(x.convPlay)}</span>` : '—')}
+        ${fy ? `<td>${n(x.v.vendas)}<div class="tiny">${n(x.v.clicaram)} cliques · ${money(x.v.receita)}</div></td>` : ''}</tr>`).join('')}
+    </tbody></table></div>
+    ${linhas.length ? `<div class="ct" style="margin-top:16px"><span>Retenção: % de quem deu play que ainda estava assistindo</span></div>
+      <div class="leg">${linhas.map(l => `<span><i style="background:${l.cor}"></i>${esc(l.nome)}</span>`).join('')}<span style="color:var(--tx3)">● = início do pitch</span></div>
+      <div class="bc" data-g="${k}" style="height:200px"></div>` : ''}
+    <p class="tiny" style="margin:12px 0 0">Tudo do VTurb, no período escolhido. Viram o pitch e Clicaram = % dos plays de cada versão.
+      Conversões (VTurb) só contam se a conta do VTurb tiver a credencial da Hotmart funcionando.
+      ${fy ? 'Vendas (Funnelytics) = vendas ligadas à versão pelo cupom do botão.' : 'O Funnelytics não separa a venda por versão aqui: as versões usam o mesmo botão, sem cupom próprio.'}
+      Com poucos plays, uma pessoa a mais muda muito a %: espere juntar ao menos ~100 plays por versão antes de escolher.</p></div>`;
+}
+
 function abaResumo(f, r, passos, vsls) {
   const v = r.vendas || {}, a = r.anterior || {}, et = r.etapas;
   const cliques = et.reduce((s, e) => s + Number(e.cliques_checkout || 0), 0);
@@ -638,7 +704,8 @@ function abaResumo(f, r, passos, vsls) {
       ${funilHtml(p.passos.map((x, i) => ({nome: `${i + 1}. ${i === p.passos.length - 1 && vslDoFunil(vsls) ? 'VSL' : x.passo}`, v: x.visitantes})), null, true)}
       <p class="tiny" style="margin:12px 0 0">Tela sem título grande aparece como “Tela N” (nada do que a pessoa digita é guardado).</p></div>`).join('')}
     ${cardPacotes(r.pacotes)}
-    ${cardVsl(vsls)}
+    ${(() => { const teste = cardTesteVsl(vsls), cada = cardVsl(vsls);
+      return teste ? teste + (cada ? `<details class="cada"><summary>Ver cada VSL (funil e retenção de cada versão)</summary>${cada}</details>` : '') : cada; })()}
     <div class="grid g2e mt">
       <div class="card"><div class="card-h"><h2>Melhores por ${nomeCampo(r.campo).toLowerCase()}</h2><span class="sp"></span><a class="lk" href="#/f/${f.id}/origens">ver tudo</a></div>
         ${top.length ? `<div class="tbl"><table><thead><tr><th class="l">${nomeCampo(r.campo)}</th><th>Visitantes</th><th>Vendas</th><th>Conversão</th></tr></thead><tbody>
@@ -657,7 +724,12 @@ function abaResumo(f, r, passos, vsls) {
 function vslDoFunil(vsls) { return (vsls || []).find(x => x.vturb) || (vsls || [])[0] || null; }
 function linhasFunil(et, passos, vsls) {
   const pm = Object.fromEntries((passos || []).map(p => [p.etapa_id, p.passos || []]));
-  const vs = vslDoFunil(vsls), t = vs && vs.vturb;
+  const vs = vslDoFunil(vsls);
+  // teste A/B: soma as versões do funil para a linha "VSL"
+  const comVt = (vsls || []).filter(x => x.vturb);
+  const t = comVt.length ? {plays: comVt.reduce((a, x) => a + Number(x.vturb.plays || 0), 0),
+    viram_pitch: comVt.reduce((a, x) => a + Number(x.vturb.viram_pitch || 0), 0),
+    clicaram: comVt.reduce((a, x) => a + Number(x.vturb.clicaram || 0), 0)} : null;
   const out = [];
   et.forEach(e => {
     out.push({nome: e.etapa, sub: `${n(e.acessos)} acessos${e.leads ? ' · ' + n(e.leads) + ' leads' : ''}${e.cliques_checkout ? ' · ' + n(e.cliques_checkout) + ' cliques no checkout' : ''}`, v: e.visitantes});
@@ -697,7 +769,30 @@ function barras(pts, cor, H = 150) {
   return `<div class="bc" data-g="${k}" style="height:${H}px"></div>`;
 }
 function desenhaGraficos() {
-  $$('.bc[data-g]').forEach(el => { const g = GRAFICOS.get(el.dataset.g); if (g) el.innerHTML = svgBarras(g.pts, g.cor, g.H, el.clientWidth || 300); });
+  $$('.bc[data-g]').forEach(el => { const g = GRAFICOS.get(el.dataset.g); if (!g) return;
+    el.innerHTML = g.tipo === 'linhas' ? svgLinhas(g.linhas, g.H, el.clientWidth || 300) : svgBarras(g.pts, g.cor, g.H, el.clientWidth || 300); });
+}
+// várias linhas de 0 a 100% sobre o tempo do vídeo (retenção das VSLs de um teste A/B); ponto = pitch
+function svgLinhas(linhas, H, W) {
+  const PL = 34, PB = 20, PT = 8, PR = 8, ch = H - PB - PT;
+  const maxS = Math.max(5, ...linhas.flatMap(l => l.pts.map(p => p.s)), ...linhas.map(l => l.pitch || 0));
+  const x = s => PL + (W - PL - PR) * s / maxS, y = v => PT + ch - ch * v / 100;
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img">`;
+  [0, 50, 100].forEach(t => { s += `<line x1="${PL}" x2="${W - PR}" y1="${y(t)}" y2="${y(t)}" stroke="#222938" stroke-width="1"/><text x="${PL - 6}" y="${y(t) + 3.5}" fill="#6d7790" font-size="10" text-anchor="end">${t}%</text>`; });
+  const passo = [15, 30, 60, 120, 300].find(p => maxS / p <= Math.max(2, Math.floor((W - PL) / 52))) || 600;
+  for (let t = 0; t <= maxS; t += passo) s += `<text x="${x(t)}" y="${H - 5}" fill="#6d7790" font-size="10" text-anchor="middle">${mmss(t)}</text>`;
+  linhas.forEach(l => {
+    if (!l.pts.length) return;
+    // degrau: a curva cai no segundo em que as pessoas saem
+    let d = `M${x(0)},${y(100)}`; l.pts.forEach(p => { d += ` H${x(p.s)} V${y(p.v)}`; });
+    s += `<path d="${d}" fill="none" stroke="${l.cor}" stroke-width="2" stroke-linejoin="round"/>`;
+    l.pts.forEach(p => { s += `<circle cx="${x(p.s)}" cy="${y(p.v)}" r="6" fill="transparent" data-tip="${esc(`${l.nome}\ndepois de ${mmss(p.s)}: ${pct(p.v)} ainda assistindo`)}"/>`; });
+    if (l.pitch && l.vPitch != null) {
+      const v = l.vPitch;
+      s += `<circle cx="${x(l.pitch)}" cy="${y(v)}" r="4.5" fill="${l.cor}" stroke="#12161f" stroke-width="2"/><circle cx="${x(l.pitch)}" cy="${y(v)}" r="8" fill="transparent" data-tip="${esc(`${l.nome}\npitch em ${mmss(l.pitch)}: ${pct(v)} ainda assistindo`)}"/>`;
+    }
+  });
+  return s + '</svg>';
 }
 let redim; window.addEventListener('resize', () => { clearTimeout(redim); redim = setTimeout(desenhaGraficos, 120); });
 function svgBarras(pts, cor, H, W) {
