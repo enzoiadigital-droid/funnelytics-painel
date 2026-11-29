@@ -1099,13 +1099,16 @@ async function telaTrafego(op, silencioso) {
         <span class="sp"></span>
         <div class="seg" id="tmodo"><button data-m="ultima" class="${st.trafModo === 'ultima' ? 'on' : ''}" title="a UTM de cada acesso e da compra">UTM do acesso</button><button data-m="entrada" class="${st.trafModo === 'entrada' ? 'on' : ''}" title="a UTM do 1º acesso da pessoa">UTM de entrada</button></div></div>
       ${(r.origens || []).length ? `<div id="origG" class="origg"></div>
-        <div class="tbl"><table><thead><tr><th class="l">${nomeCampo(st.trafCampo)}</th>${MET_ORIG.map(m => `<th class="s" data-met="${m[0]}" title="ver o gráfico de ${m[1].toLowerCase()} por dia">${m[1]}</th>`).join('')}<th>Receita</th><th>Conversão</th></tr></thead><tbody>
+        <div class="tbl"><table><thead><tr><th class="l">${nomeCampo(st.trafCampo)}</th>${metOrig(r).map(m => `<th class="s" data-met="${m[0]}" title="ver o gráfico de ${m[1].toLowerCase()} por dia">${m[1]}</th>`).join('')}${temLinks(r) ? '<th title="das pessoas que vieram por essa origem, quantas clicaram em algum link">% que clicou</th>' : ''}<th>Receita</th><th>Conversão</th></tr></thead><tbody>
         ${r.origens.map(g => `<tr class="click" data-or="${esc(g.grupo)}"><td class="l nm" title="${esc(g.grupo)}"><b>${esc(limpa(g.grupo))}</b></td><td>${n(g.visitantes)}</td><td>${n(g.acessos)}</td>
-          <td><b>${n(g.vendas)}</b></td><td>${money(g.receita)}</td><td><span class="cv">${pct(g.conversao)}</span></td></tr>`).join('')}
+          ${temLinks(r) ? `<td>${n(g.clicaram)}${Number(g.cliques) > Number(g.clicaram) ? `<div class="tiny">${n(g.cliques)} cliques</div>` : ''}</td>` : ''}
+          <td><b>${n(g.vendas)}</b></td>
+          ${temLinks(r) ? `<td><span class="cv">${Number(g.visitantes) ? pct(100 * Number(g.clicaram) / Number(g.visitantes)) : '—'}</span></td>` : ''}
+          <td>${money(g.receita)}</td><td><span class="cv">${pct(g.conversao)}</span></td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted" style="margin:0">Nenhum acesso no período.</p>'}
       <p class="tiny" style="margin:12px 0 0">${st.trafModo === 'entrada'
         ? '<b>UTM de entrada</b>: cada pessoa conta pela origem do 1º acesso dela (por onde conheceu). As vendas também vão pra origem de entrada de quem comprou.'
-        : '<b>UTM do acesso</b>: cada acesso conta pela UTM que veio nele, e cada venda pela UTM da compra (a última).'} Vendas de todos os funis da operação.</p></div>`;
+        : '<b>UTM do acesso</b>: cada acesso conta pela UTM que veio nele, e cada venda pela UTM da compra (a última).'} Vendas de todos os funis da operação.${temLinks(r) ? ' Clicaram = pessoas que clicaram em algum link das páginas que contam links (ex.: o botão da bio ou do grupo); % que clicou = clicaram ÷ pessoas.' : ''}</p></div>`;
   const nb = () => novaPagina(op); $('#novaPag').onclick = nb; const b2 = $('#novaPag2'); if (b2) b2.onclick = nb;
   $$('tr[data-pag]').forEach(tr => tr.onclick = () => { st.trafPag = tr.dataset.pag; telaTrafego(op, true); });
   $('#tcampo').onclick = e => { const c = e.target.dataset.c; if (c) { st.trafCampo = c; telaTrafego(op, true); } };
@@ -1116,19 +1119,22 @@ async function telaTrafego(op, silencioso) {
   desenhaGraficos();
 }
 // Gráfico da origem escolhida na tabela "Origem do tráfego": pessoas, acessos ou vendas por dia
-const MET_ORIG = [['visitantes', 'Pessoas', '#7c5cff'], ['acessos', 'Acessos', '#22d3ee'], ['vendas', 'Vendas', '#34d399']];
+const MET_ORIG = [['visitantes', 'Pessoas', '#7c5cff'], ['acessos', 'Acessos', '#22d3ee'], ['clicaram', 'Clicaram', '#fbbf24'], ['vendas', 'Vendas', '#34d399']];
+// a coluna/gráfico "Clicaram" só aparece quando a operação tem página que conta cliques nos links
+const temLinks = r => (r.links || []).length > 0;
+const metOrig = r => MET_ORIG.filter(m => m[0] !== 'clicaram' || temLinks(r));
 function graficoOrigem(r, semDesenhar) {
   const box = $('#origG'); if (!box) return;
   const ors = r.origens || [];
   if (!ors.some(g => g.grupo === st.trafOrig)) st.trafOrig = (ors[0] || {}).grupo;
-  st.trafMet = MET_ORIG.some(m => m[0] === st.trafMet) ? st.trafMet : 'visitantes';
+  st.trafMet = metOrig(r).some(m => m[0] === st.trafMet) ? st.trafMet : 'visitantes';
   const met = MET_ORIG.find(m => m[0] === st.trafMet), nomeM = met[1].toLowerCase();
   const serie = ((r.origens_dia || {})[st.trafOrig] || []).map(d => ({...d, v: Number(d[met[0]] || 0)}));
   $$('tr[data-or]').forEach(tr => tr.style.background = tr.dataset.or === st.trafOrig ? 'var(--ac-soft)' : '');
   $$('th[data-met]').forEach(th => th.classList.toggle('on', th.dataset.met === st.trafMet));
   // total: pessoas = únicas no período (igual à tabela; a soma dos dias contaria duas vezes quem voltou)
   const linha = ors.find(g => g.grupo === st.trafOrig) || {};
-  const tot = met[0] === 'visitantes' ? Number(linha.visitantes || 0) : serie.reduce((a, d) => a + d.v, 0);
+  const tot = met[0] === 'visitantes' || met[0] === 'clicaram' ? Number(linha[met[0]] || 0) : serie.reduce((a, d) => a + d.v, 0);
   const somaDias = serie.reduce((a, d) => a + d.v, 0);
   const melhor = serie.reduce((b, d) => (d.v > (b ? b.v : -1) ? d : b), null);
   // tendência: últimos dias contra os dias logo antes (até 7 contra 7), sem os dias de antes de começar a ter dado
@@ -1139,9 +1145,9 @@ function graficoOrigem(r, semDesenhar) {
     const ult = viva.slice(-k).reduce((a, d) => a + d.v, 0), ant = viva.slice(-2 * k, -k).reduce((a, d) => a + d.v, 0);
     tend = `<span class="tiny">últimos ${k} dias vs ${k} antes</span> ${delta(ult, ant) || '<span class="dl eq">—</span>'}`;
   }
-  const tip = d => `${fdia(d.dia)}\n${n(d.visitantes)} pessoas · ${n(d.acessos)} acessos · ${n(d.vendas)} venda(s)`;
+  const tip = d => `${fdia(d.dia)}\n${n(d.visitantes)} pessoas · ${n(d.acessos)} acessos${temLinks(r) ? ` · ${n(d.clicaram)} clicaram` : ''} · ${n(d.vendas)} venda(s)`;
   box.innerHTML = `<div class="origg-h"><div><b>${esc(limpa(st.trafOrig || ''))}</b> <span class="tiny">· ${nomeM} por dia</span></div><span class="sp"></span>
-      <div class="seg" id="tmet">${MET_ORIG.map(m => `<button data-met="${m[0]}" class="${m[0] === st.trafMet ? 'on' : ''}">${m[1]}</button>`).join('')}</div></div>
+      <div class="seg" id="tmet">${metOrig(r).map(m => `<button data-met="${m[0]}" class="${m[0] === st.trafMet ? 'on' : ''}">${m[1]}</button>`).join('')}</div></div>
     ${serie.length ? barras(serie.map(d => ({x: fdia(d.dia), v: d.v, tip: tip(d)})), met[2], 170) : '<p class="muted">Sem dados.</p>'}
     <div class="origg-r"><span><b class="num">${n(tot)}</b> <span class="tiny">${nomeM} no período</span></span>
       ${viva.length > 1 ? `<span><b class="num">${(somaDias / viva.length).toLocaleString('pt-BR', {maximumFractionDigits: 1})}</b> <span class="tiny">por dia${viva.length < serie.length ? ` (desde ${fdia(viva[0].dia)})` : ''}</span></span>` : ''}
