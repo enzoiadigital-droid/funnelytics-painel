@@ -273,7 +273,8 @@ function porProduto(lista) {
   lista.forEach(f => { const k = f.produto || 'Outros'; if (!g.has(k)) g.set(k, []); g.get(k).push(f); });
   const rec = l => Math.max(0, ...l.map(f => new Date(f.ultimo_acesso || f.criado_em || 0).getTime()));
   return [...g.entries()].map(([produto, funis]) => ({produto,
-      funis: funis.sort((a, b) => (b.fixado - a.fixado) || (new Date(b.ultimo_acesso || 0) - new Date(a.ultimo_acesso || 0)))}))
+      // por nome: com o padrão "Canal · Formato (Produto)", os Orgânicos ficam juntos e os Pagos juntos
+      funis: funis.sort((a, b) => String(a.nome || a.funil || '').localeCompare(String(b.nome || b.funil || ''), 'pt-BR'))}))
     .sort((a, b) => (a.produto === 'Outros') - (b.produto === 'Outros') || (b.funis.some(f => f.fixado) - a.funis.some(f => f.fixado)) || rec(b.funis) - rec(a.funis));
 }
 // grupos do menu abertos/fechados (lembrado neste navegador)
