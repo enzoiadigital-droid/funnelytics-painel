@@ -53,6 +53,13 @@ aside{width:var(--side-w);flex:none;background:var(--side);border-right:1px soli
 .nav .pg.arq{font-style:italic}
 .nav .pgc{margin-left:10px;border-left:1px solid var(--line);padding-left:4px}
 .nav .fnw{position:relative}
+.optabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:4px;margin:0 12px 6px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:11px}
+.optabs a{padding:6px 6px;border-radius:8px;text-align:center;font-size:12.5px;font-weight:600;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.optabs a:hover{background:var(--hover);color:var(--tx)}
+.optabs a.on{background:var(--ac);color:#fff}
+.nav .grp.canal{margin-top:18px}
+.nav .fnw.apag .fn{color:var(--tx3)}
+.nav .fnw.apag .fn .t{font-weight:400}
 .nav .fnw .fn{padding-right:30px}
 .nav .fn small{display:block;font-size:11px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis}
 .nav .pin{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:24px;height:24px;border:0;border-radius:6px;background:none;color:var(--tx3);font-size:13px;opacity:0;cursor:pointer}
@@ -60,7 +67,7 @@ aside{width:var(--side-w);flex:none;background:var(--side);border-right:1px soli
 .nav .pin:hover{background:var(--card2);color:var(--warn)}
 .nav .fnw.fix .pin{opacity:1;color:var(--warn)}
 @media (hover:none){.nav .pin{opacity:.6}}
-.side-foot{border-top:1px solid var(--line);padding:10px}
+.side-foot{border-top:1px solid var(--line);padding:10px;flex:none}
 .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:12px 24px;background:rgba(9,11,16,.82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .crumb{min-width:0;color:var(--tx2);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .crumb b{color:var(--tx);font-weight:600}
@@ -267,16 +274,24 @@ const nomeCurto = f => {
   const p = f.produto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return f.nome.replace(new RegExp('\\s*\\(' + p + '\\)', 'i'), '').trim() || f.nome;
 };
-// produtos de uma lista de funis: os que têm fixado primeiro, depois os mais recentes; sem produto vai para "Outros"
-function porProduto(lista) {
-  const g = new Map();
-  lista.forEach(f => { const k = f.produto || 'Outros'; if (!g.has(k)) g.set(k, []); g.get(k).push(f); });
-  const rec = l => Math.max(0, ...l.map(f => new Date(f.ultimo_acesso || f.criado_em || 0).getTime()));
-  return [...g.entries()].map(([produto, funis]) => ({produto,
-      // por nome: com o padrão "Canal · Formato (Produto)", os Orgânicos ficam juntos e os Pagos juntos
-      funis: funis.sort((a, b) => String(a.nome || a.funil || '').localeCompare(String(b.nome || b.funil || ''), 'pt-BR'))}))
-    .sort((a, b) => (a.produto === 'Outros') - (b.produto === 'Outros') || (b.funis.some(f => f.fixado) - a.funis.some(f => f.fixado)) || rec(b.funis) - rec(a.funis));
-}
+// Navegação por operação (2026-12-05, pedido do Enzo: "uma aba é a operação de uma pessoa, outra aba é de outra"):
+// abas no topo do menu (Tudo | João | Iana ...); dentro da aba, os funis em Pago e Orgânico (funis.canal).
+const CANAIS = [['pago', 'Pago'], ['organico', 'Orgânico'], [null, 'Sem canal']];
+const anoFora = s => String(s || '').replace(/\s+20\d\d$/, '');
+// "Pago · LP de pacotes (Guia do Sisu 2027)" → "LP de pacotes"; rótulo no menu = "Guia do Sisu · LP de pacotes"
+const formato = f => nomeCurto(f).replace(/^\s*(pago|org[aâ]nico)\s*·\s*/i, '').trim() || nomeCurto(f);
+const rotulo = f => f.produto ? `${anoFora(f.produto)} · ${formato(f)}` : formato(f);
+const nomeCanal = c => (CANAIS.find(x => x[0] === (c || null)) || [null, 'Sem canal'])[1];
+const opCurto = o => o.nome.split(' ')[0];
+// abas: quem tem mais funis ativos primeiro (João, Iana...), depois as que só têm tráfego
+const opsOrdem = () => [...INI.operacoes].sort((a, b) => {
+  const q = o => INI.funis.filter(f => f.operacao === o.slug && !ehPagina(f) && !arquivado(f)).length;
+  return q(b) - q(a) || a.nome.localeCompare(b.nome, 'pt-BR');
+});
+const ordemMenu = (a, b) => (b.fixado - a.fixado) || rotulo(a).localeCompare(rotulo(b), 'pt-BR');
+// aba escolhida: 'tudo' ou o slug da operação (lembrada neste navegador)
+function abaOp() { const s = ls.get('fy_op'); return s && INI && INI.operacoes.some(o => o.slug === s) ? s : 'tudo'; }
+function poeAbaOp(s) { ls.set('fy_op', s || 'tudo'); }
 // grupos do menu abertos/fechados (lembrado neste navegador)
 const FECH = (() => { try { return new Set(JSON.parse(ls.get('fy_fech') || '[]')); } catch { return new Set(); } })();
 function alternaGrupo(k) { FECH.has(k) ? FECH.delete(k) : FECH.add(k); ls.set('fy_fech', JSON.stringify([...FECH])); lateral(); }
@@ -420,27 +435,44 @@ function syncPer() { $$('#seg button').forEach(b => b.classList.toggle('on', b.d
 
 function lateral() {
   const h = location.hash || '#/';
-  const porOp = INI.operacoes.map(o => {
+  const op = abaOp();
+  const dados = o => {
     const fs = INI.funis.filter(f => f.operacao === o.slug && !ehPagina(f));
     return {...o, ativos: fs.filter(f => !arquivado(f)), arquivados: fs.filter(arquivado),
             paginas: INI.funis.filter(f => f.operacao === o.slug && ehPagina(f))};
-  });
-  const item = (f, sub) => `<div class="fnw${f.fixado ? ' fix' : ''}"><a class="fn ${st.funil === f.id && h.startsWith('#/f/') ? 'on' : ''}" href="#/f/${f.id}" title="${esc(f.nome)}">
-      <span class="dot ${aoVivo(f.ultimo_acesso) ? 'live' : ''}"></span><span class="t">${esc(nomeCurto(f))}${sub ? `<small>${esc(sub)}</small>` : ''}</span></a>
-      ${arquivado(f) ? '' : `<button class="pin" data-pin="${f.id}" title="${f.fixado ? 'Desafixar' : 'Fixar no topo do produto'}">${f.fixado ? '★' : '☆'}</button>`}</div>`;
-  // FECH guarda os grupos que a pessoa trocou: produto começa aberto, "Arquivados" começa fechado
+  };
+  const item = (f, sub) => `<div class="fnw${f.fixado ? ' fix' : ''}${f.fixado || arquivado(f) ? '' : ' apag'}"><a class="fn ${st.funil === f.id && h.startsWith('#/f/') ? 'on' : ''}" href="#/f/${f.id}" title="${esc(f.nome)}">
+      <span class="dot ${aoVivo(f.ultimo_acesso) ? 'live' : ''}"></span><span class="t">${esc(formato(f))}<small>${esc([anoFora(f.produto), sub].filter(Boolean).join(' · '))}</small></span></a>
+      ${arquivado(f) ? '' : `<button class="pin" data-pin="${f.id}" title="${f.fixado ? 'Desafixar' : 'Fixar no topo'}">${f.fixado ? '★' : '☆'}</button>`}</div>`;
+  // FECH guarda os grupos que a pessoa trocou: "Arquivados" começa fechado
   const fechado = k => k.endsWith('|~arq') ? !FECH.has(k) : FECH.has(k);
-  const grupo = (k, rotulo, qtd, corpo, cls = '') => `<button class="pg${cls}" data-grp="${esc(k)}"><span class="ar">${fechado(k) ? '▸' : '▾'}</span><span class="t">${esc(rotulo)}</span><span class="q">${qtd}</span></button>
+  const grupo = (k, rot, qtd, corpo, cls = '') => `<button class="pg${cls}" data-grp="${esc(k)}"><span class="ar">${fechado(k) ? '▸' : '▾'}</span><span class="t">${esc(rot)}</span><span class="q">${qtd}</span></button>
       ${fechado(k) ? '' : `<div class="pgc">${corpo}</div>`}`;
+  const abas = `<div class="optabs" role="tablist">
+      <a role="tab" href="#/" class="${op === 'tudo' ? 'on' : ''}" data-op="tudo">Tudo</a>
+      ${opsOrdem().map(o => `<a role="tab" href="#/o/${o.slug}" class="${op === o.slug ? 'on' : ''}" data-op="${o.slug}" title="${esc(o.nome)}">${esc(opCurto(o))}</a>`).join('')}</div>`;
+  let corpo;
+  if (op === 'tudo') {
+    corpo = `<a href="#/" class="${h === '#/' || h === '' ? 'on' : ''}"><span class="ic">◧</span>Visão geral</a>
+      <div class="grp"><span>Operações</span></div>
+      ${opsOrdem().map(dados).map(o => {
+        const c = k => o.ativos.filter(f => (f.canal || null) === k).length;
+        const sub = [c('pago') ? `${c('pago')} pago` : '', c('organico') ? `${c('organico')} orgânico` : ''].filter(Boolean).join(' · ') || (o.paginas.length ? 'só tráfego' : 'nenhum funil');
+        return `<a class="fn" href="#/o/${o.slug}"><span class="ic" style="width:7px">›</span><span class="t">${esc(o.nome)}<small>${esc(sub)}</small></span></a>`; }).join('')}`;
+  } else {
+    const o = dados(INI.operacoes.find(x => x.slug === op));
+    const blocos = CANAIS.map(([k, nome]) => ({nome, fs: o.ativos.filter(f => (f.canal || null) === k).sort(ordemMenu)})).filter(b => b.fs.length);
+    corpo = `<a href="#/o/${o.slug}" class="${h === '#/o/' + o.slug ? 'on' : ''}"><span class="ic">◧</span>Resumo</a>
+      <a class="${h === '#/t/' + o.slug ? 'on' : ''}" href="#/t/${o.slug}"><span class="ic">↗</span><span class="t">Tráfego${o.paginas.length ? ` <span class="tiny">· ${o.paginas.length} página(s)</span>` : ''}</span></a>
+      ${blocos.map(b => `<div class="grp canal"><span>${esc(b.nome)}</span><span>${b.fs.length}</span></div>${b.fs.map(f => item(f)).join('')}`).join('')
+        || '<div class="vazio">nenhum funil ativo</div>'}
+      ${o.arquivados.length ? `<div style="margin-top:14px">${grupo(o.slug + '|~arq', 'Arquivados', o.arquivados.length,
+          o.arquivados.sort((a, b) => rotulo(a).localeCompare(rotulo(b), 'pt-BR')).map(f => item(f, nomeCanal(f.canal))).join(''), ' arq')}</div>` : ''}`;
+  }
   $('#side').innerHTML = `<div class="brand">${LOGO}Funnelytics</div>
+    ${abas}
     <nav class="nav">
-      <a href="#/" class="${h === '#/' || h === '' ? 'on' : ''}"><span class="ic">◧</span>Visão geral</a>
-      ${porOp.map(o => `<div class="grp"><span>${esc(o.nome)}</span><span>${o.ativos.length || ''}</span></div>
-        <a class="fn ${h === '#/t/' + o.slug ? 'on' : ''}" href="#/t/${o.slug}"><span class="ic" style="width:7px">↗</span><span class="t">Tráfego${o.paginas.length ? ` <span class="tiny">· ${o.paginas.length} página(s)</span>` : ''}</span></a>
-        ${o.ativos.length ? porProduto(o.ativos).map(p => grupo(o.slug + '|' + p.produto, p.produto, p.funis.length, p.funis.map(f => item(f)).join(''))).join('')
-          : `<div class="vazio">nenhum funil ativo</div>`}
-        ${o.arquivados.length ? grupo(o.slug + '|~arq', 'Arquivados', o.arquivados.length,
-            o.arquivados.map(f => item(f, f.produto || '')).join(''), ' arq') : ''}`).join('')}
+      ${corpo}
       <div style="margin-top:12px"><button class="it" id="novoF"><span class="ic">＋</span>Novo funil</button></div>
     </nav>
     <div class="side-foot nav">
@@ -449,6 +481,7 @@ function lateral() {
       <button class="it" id="sair"><span class="ic">⎋</span>Sair</button>
     </div>`;
   $('#novoF').onclick = novoFunil;
+  $$('#side .optabs a').forEach(a => a.addEventListener('click', () => poeAbaOp(a.dataset.op)));
   $$('#side [data-grp]').forEach(b => b.onclick = () => alternaGrupo(b.dataset.grp));
   $$('#side [data-pin]').forEach(b => b.onclick = async e => {
     e.preventDefault(); e.stopPropagation();
@@ -466,7 +499,10 @@ async function iniciar() {
   if (!CHAVE) return telaLogin();
   try { INI = await rpc('inicio'); }
   catch (e) { if (e.message !== 'chave') $('#raiz').innerHTML = `<div class="login"><div class="card erro">${esc(e.message)}<br><br><button class="btn" onclick="iniciar()">Tentar de novo</button></div></div>`; return; }
-  aplicaPer(); moldura(); rota();
+  aplicaPer(); moldura();
+  // abre na última aba de operação usada
+  if ((!location.hash || location.hash === '#/') && abaOp() !== 'tudo') { history.replaceState(null, '', location.pathname + '#/o/' + abaOp()); }
+  rota();
 }
 async function recarregaIni() { INI = await rpc('inicio'); lateral(); avisoEspaco(); }
 // Faixa no topo quando o banco passa de 300 MB (plano free do Supabase = 500 MB)
@@ -502,11 +538,17 @@ async function rota(silencioso) {
     if (st.funil !== m[1]) { st.funil = m[1]; st.filtro = {}; }
   } else st.funil = null;
   $("#tip").style.display = "none";
+  // a aba do menu acompanha a tela: funil e tráfego abrem na aba da operação deles; "#/" é a aba Tudo
+  const mt = h.match(/^#\/t\/([a-z0-9-]+)/), mo = h.match(/^#\/o\/([a-z0-9-]+)/);
+  if (m) { const f = INI.funis.find(x => x.id === m[1]); if (f) poeAbaOp(f.operacao); }
+  else if (mt) poeAbaOp(mt[1]);
+  else if (mo) poeAbaOp(mo[1]);
+  else if (h === '#/' || h === '') poeAbaOp('tudo');
   lateral();
   const app = $('#app');
   try {
-    const mt = h.match(/^#\/t\/([a-z0-9-]+)/);
     if (m) await telaFunil(m[1], m[2] || 'resumo', silencioso);
+    else if (mo) await telaGeral(silencioso, mo[1]);
     else if (mt) await telaTrafego(mt[1], silencioso);
     else if (h.startsWith('#/hotmart')) await telaHotmart();
     else await telaGeral(silencioso);
@@ -533,25 +575,29 @@ const kpi = (l, v, d = '', hl = false) => `<div class="card kpi${hl ? ' hl' : ''
 const nomeOp = slug => (INI.operacoes.find(o => o.slug === slug) || {nome: slug}).nome;
 
 // ===== visão geral =====
-async function telaGeral(silencioso) {
-  crumb('<b>Visão geral</b>');
-  const r = await carrega(() => rpcCache('visao_geral', {de: st.de, ate: st.ate}), silencioso);
+// opSlug vazio = aba Tudo (todas as operações); com opSlug = Resumo daquela operação (aba da pessoa)
+async function telaGeral(silencioso, opSlug) {
+  const opSel = opSlug ? INI.operacoes.find(o => o.slug === opSlug) : null;
+  if (opSlug && !opSel) { location.replace('#/'); return; }
+  crumb(opSel ? `${esc(opSel.nome)} / <b>Resumo</b>` : '<b>Visão geral</b>');
+  const r0 = await carrega(() => rpcCache('visao_geral', {de: st.de, ate: st.ate}), silencioso);
+  const r = opSel ? {...r0, funis: r0.funis.filter(f => f.operacao === opSlug), anterior: r0.anterior.filter(f => f.operacao === opSlug)} : r0;
   const ant = Object.fromEntries(r.anterior.map(f => [f.funil_id, f]));
   const soma = (l) => l.reduce((a, f) => ({v: a.v + f.visitantes, s: a.s + f.vendas, r: a.r + Number(f.receita)}), {v: 0, s: 0, r: 0});
   const t = soma(r.funis), ta = soma(r.anterior);
   const cv = t.v ? 100 * t.s / t.v : null, cva = ta.v ? 100 * ta.s / ta.v : null;
   const vsTxt = `vs ${fdia(r.pde)}${r.pde !== r.pate ? '–' + fdia(r.pate) : ''}`;
-  // arquivados não aparecem aqui; cada operação vem separada por produto, com os fixados primeiro
+  // arquivados não aparecem aqui; cada operação vem separada em Pago e Orgânico, com os fixados primeiro
   const info = id => INI.funis.find(x => x.id === id) || {};
   const nArq = r.funis.filter(f => arquivado(info(f.funil_id))).length;
-  const porOp = INI.operacoes.map(o => {
+  const porOp = INI.operacoes.filter(o => !opSel || o.slug === opSlug).map(o => {
     const fs = r.funis.filter(f => f.operacao === o.slug && !arquivado(info(f.funil_id)))
-      .map(f => ({...f, produto: info(f.funil_id).produto, fixado: info(f.funil_id).fixado, ultimo_acesso: info(f.funil_id).ultimo_acesso}));
-    return {...o, funis: fs, produtos: porProduto(fs)};
+      .map(f => ({...info(f.funil_id), ...f, nome: info(f.funil_id).nome || f.funil}));
+    return {...o, funis: fs, produtos: CANAIS.map(([k, nome]) => ({produto: nome, funis: fs.filter(f => (f.canal || null) === k).sort(ordemMenu)})).filter(b => b.funis.length)};
   }).filter(o => o.funis.length);
   $('#app').innerHTML = `
-    <div class="ph"><div class="t"><h1>Visão geral</h1><div class="sub">${periodoTxt()} · ${r.funis.length - nArq} funil(is) ativo(s)${nArq ? ` · ${nArq} arquivado(s)` : ''}</div></div>
-      <button class="btn pri" id="novo">＋ Novo funil</button></div>
+    <div class="ph"><div class="t">${opSel ? '<div class="eyebrow">Resumo da operação</div>' : ''}<h1>${opSel ? esc(opSel.nome) : 'Visão geral'}</h1><div class="sub">${periodoTxt()} · ${r.funis.length - nArq} funil(is) ativo(s)${nArq ? ` · ${nArq} arquivado(s)` : ''}</div></div>
+      ${opSel ? `<a class="btn" href="#/t/${opSel.slug}">↗ Tráfego</a>` : ''}<button class="btn pri" id="novo">＋ Novo funil</button></div>
     <div class="kpis">
       ${kpi('Visitantes', n(t.v), `${delta(t.v, ta.v)}<span>${vsTxt}</span>`)}
       ${kpi('Vendas', n(t.s), `${delta(t.s, ta.s)}<span>compras aprovadas</span>`)}
@@ -560,11 +606,11 @@ async function telaGeral(silencioso) {
     </div>
     ${porOp.length ? `<div class="card"><div class="card-h"><h2>Funis</h2><span class="sp"></span><span class="tiny">clique num funil para abrir</span></div>
       <div class="tbl"><table class="ft"><thead><tr><th class="l">Funil</th><th class="l">Visitantes por dia</th><th>Visitantes</th><th>Vendas</th><th>Conversão</th><th>Receita</th><th>vs anterior</th></tr></thead><tbody>
-      ${porOp.map(o => `<tr class="op"><td colspan="7">${esc(o.nome)}</td></tr>
+      ${porOp.map(o => `${opSel ? '' : `<tr class="op"><td colspan="7"><a href="#/o/${o.slug}">${esc(o.nome)}</a></td></tr>`}
         ${o.produtos.map(p => `<tr class="prod"><td colspan="7">${esc(p.produto)}</td></tr>${p.funis.map(f => {
           const fi = info(f.funil_id);
           return `<tr class="click" data-href="#/f/${f.funil_id}">
-            <td class="l nm"><a href="#/f/${f.funil_id}"><span class="dot ${aoVivo(fi.ultimo_acesso) ? 'live' : ''}" style="display:inline-block;margin-right:8px;vertical-align:1px"></span>${fi.fixado ? '<span style="color:var(--warn);margin-right:6px">★</span>' : ''}${esc(nomeCurto(fi.id ? fi : {nome: f.funil}))}</a>
+            <td class="l nm"><a href="#/f/${f.funil_id}" title="${esc(fi.nome || f.funil)}"><span class="dot ${aoVivo(fi.ultimo_acesso) ? 'live' : ''}" style="display:inline-block;margin-right:8px;vertical-align:1px"></span>${fi.fixado ? '<span style="color:var(--warn);margin-right:6px">★</span>' : ''}${esc(fi.id ? rotulo(fi) : f.funil)}</a>
               <small>${f.etapas} etapa(s) · ${fi.ultimo_acesso ? 'último acesso ' + haQuanto(fi.ultimo_acesso) : 'sem acessos ainda'}</small></td>
             <td class="l">${spark(r.series[f.funil_id] || [])}</td>
             <td>${n(f.visitantes)}</td><td><b>${n(f.vendas)}</b></td><td><span class="cv">${pct(f.conversao)}</span></td><td>${money(f.receita)}</td>
@@ -572,7 +618,7 @@ async function telaGeral(silencioso) {
       </tbody></table></div>
       ${nArq ? `<p class="tiny" style="margin:12px 0 0">${n(nArq)} funil(is) arquivado(s) não aparecem nesta lista, mas entram nos totais lá em cima. Eles ficam em “Arquivados” no menu.</p>` : ''}</div>`
     : `<div class="card empty"><b>Nenhum funil ainda</b>Crie um funil, cole o código em cada página e os acessos aparecem aqui.<br><br><button class="btn pri" id="novo2">＋ Criar o primeiro funil</button></div>`}
-    ${r.sem_funil && r.sem_funil.vendas ? `<div class="card mt" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    ${!opSel && r.sem_funil && r.sem_funil.vendas ? `<div class="card mt" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
       <span class="pill warn">${n(r.sem_funil.vendas)} venda(s) sem funil</span><span class="muted">${money(r.sem_funil.receita)} no período vieram de páginas sem o script.</span>
       <span class="sp"></span><a class="lk" href="#/hotmart">ver vendas</a></div>` : ''}`;
   $('#novo').onclick = novoFunil; const b2 = $('#novo2'); if (b2) b2.onclick = novoFunil;
@@ -592,7 +638,7 @@ async function telaFunil(id, aba, silencioso) {
   if (!f) { await recarregaIni(); f = INI.funis.find(x => x.id === id); if (!f) { location.hash = '#/'; return; } }
   // página solta (ex.: bio): os números ficam na aba Tráfego; aqui só o código
   if (ehPagina(f) && aba !== 'config') { location.replace(`#/t/${f.operacao}`); return; }
-  crumb(`${esc(nomeOp(f.operacao))}${f.produto ? ' / ' + esc(f.produto) : ''} / <b>${esc(nomeCurto(f))}</b>${arquivado(f) ? ' <span class="pill" style="margin-left:6px">arquivado</span>' : ''}`);
+  crumb(`<a href="#/o/${f.operacao}">${esc(nomeOp(f.operacao))}</a>${ehPagina(f) ? '' : ' / ' + esc(nomeCanal(f.canal))} / <b>${esc(ehPagina(f) ? f.nome : rotulo(f))}</b>${arquivado(f) ? ' <span class="pill" style="margin-left:6px">arquivado</span>' : ''}`);
   const vivo = aoVivo(f.ultimo_acesso);
   const abas = ehPagina(f) ? [['config', 'Código da página', '/config']]
     : [['resumo', 'Resumo', ''], ['origens', 'Origens (UTM)', '/origens'], ['vendas', 'Vendas', '/vendas'], ['config', 'Etapas e código', '/config']];
@@ -961,7 +1007,9 @@ function abaConfig(f) {
       <div class="card"><div class="card-h"><h2>Funil</h2></div>
         <form class="form" id="ff">
           <label>Nome<input type="text" name="nome" value="${esc(f.nome)}"></label>
-          ${ehPagina(f) ? '' : `<label>Produto (agrupa no menu e na Visão geral)<input type="text" name="produto" list="prodsL" value="${esc(f.produto || '')}" placeholder="ex.: Guia do Sisu 2027">
+          ${ehPagina(f) ? '' : `<label>Canal (separa o menu da operação)<select name="canal">
+            ${CANAIS.map(([k, nome]) => `<option value="${k || ''}" ${(f.canal || null) === k ? 'selected' : ''}>${nome === 'Sem canal' ? '— sem canal' : nome}</option>`).join('')}</select></label>
+          <label>Produto (aparece antes do nome no menu)<input type="text" name="produto" list="prodsL" value="${esc(f.produto || '')}" placeholder="ex.: Guia do Sisu 2027">
             <datalist id="prodsL">${[...new Set(INI.funis.filter(x => x.produto && x.operacao === f.operacao).map(x => x.produto))].map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
           <label class="ck"><input type="checkbox" name="fixado" ${f.fixado ? 'checked' : ''}><span>Fixado <span class="tiny">(★ no topo do produto)</span></span></label>`}
           <label>Produtos da Hotmart só deste funil (IDs, opcional)
@@ -991,7 +1039,7 @@ function abaConfig(f) {
   $('#ff').onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(e.target);
     await rpc('editar_funil', {id: f.id, nome: fd.get('nome'), produtos_hotmart: String(fd.get('prod')).split(/[\s,;]+/).filter(Boolean),
-      ...(ehPagina(f) ? {} : {produto: String(fd.get('produto') || ''), fixado: fd.get('fixado') === 'on'})});
+      ...(ehPagina(f) ? {} : {produto: String(fd.get('produto') || ''), fixado: fd.get('fixado') === 'on', canal: String(fd.get('canal') || '')})});
     toast('Salvo ✓'); cache.clear(); await recarregaIni(); rota();
   };
   $('#arqF').onclick = async () => {
@@ -1024,9 +1072,13 @@ function novoFunil() {
   document.body.classList.remove('menu');
   const d = $('#dlg'), ops = INI.operacoes;
   d.innerHTML = `<h2>Novo funil</h2><form class="form" id="nf">
-    <label>Operação<select name="op">${ops.map(o => `<option value="${esc(o.slug)}">${esc(o.nome)}</option>`).join('')}<option value="__nova">＋ Nova operação…</option></select></label>
+    <label>Operação<select name="op">${ops.map(o => `<option value="${esc(o.slug)}" ${abaOp() === o.slug ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}<option value="__nova">＋ Nova operação…</option></select></label>
     <label id="lnova" hidden>Nome da nova operação<input type="text" name="nova" placeholder="ex.: Iana Freitas"></label>
-    <label>Nome do funil<input type="text" name="nome" required placeholder="ex.: Lançamento ENEM — aula grátis"></label>
+    <label>Canal<select name="canal"><option value="pago">Pago</option><option value="organico">Orgânico</option></select></label>
+    <label>Produto<input type="text" name="produto" required list="prodsN" placeholder="ex.: Guia do Sisu 2027">
+      <datalist id="prodsN">${[...new Set(INI.funis.filter(x => x.produto).map(x => x.produto))].map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
+    <label>Formato<input type="text" name="formato" required placeholder="ex.: LP de pacotes, Quiz + VSL"></label>
+    <p class="tiny" style="margin:-6px 0 0">O nome fica no padrão “Canal · Formato (Produto)”, ex.: “Pago · LP de pacotes (Guia do Sisu 2027)”.</p>
     <div><div class="tiny" style="font-weight:600;margin-bottom:8px">Etapas, na ordem em que a pessoa passa</div>
       <div class="etl" id="etl"></div>
       <button type="button" class="btn sm" id="maisE" style="margin-top:8px">＋ etapa</button></div>
@@ -1045,7 +1097,9 @@ function novoFunil() {
       if (op === '__nova') op = (await rpc('criar_operacao', {nome: fd.get('nova')})).slug;
       const etapas = [...$('#etl').children].map(c => { const i = c.querySelectorAll('input'); return {nome: i[0].value.trim(), url: i[1].value.trim()}; }).filter(e => e.nome);
       if (!etapas.length) return toast('Coloque pelo menos uma etapa', true);
-      const r = await rpc('criar_funil', {operacao: op, nome: fd.get('nome'), etapas});
+      const canal = String(fd.get('canal')), produto = String(fd.get('produto')).trim(), fmt = String(fd.get('formato')).trim();
+      const nome = `${canal === 'pago' ? 'Pago' : 'Orgânico'} · ${fmt} (${produto})`;
+      const r = await rpc('criar_funil', {operacao: op, nome, canal, produto, etapas});
       d.close(); cache.clear(); await recarregaIni(); location.hash = `#/f/${r.id}/config`;
     } catch (e) { toast(e.message, true); }
   };
