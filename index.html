@@ -619,7 +619,7 @@ async function telaGeral(silencioso, opSlug) {
       ${nArq ? `<p class="tiny" style="margin:12px 0 0">${n(nArq)} funil(is) arquivado(s) não aparecem nesta lista, mas entram nos totais lá em cima. Eles ficam em “Arquivados” no menu.</p>` : ''}</div>`
     : `<div class="card empty"><b>Nenhum funil ainda</b>Crie um funil, cole o código em cada página e os acessos aparecem aqui.<br><br><button class="btn pri" id="novo2">＋ Criar o primeiro funil</button></div>`}
     ${!opSel && r.sem_funil && r.sem_funil.vendas ? `<div class="card mt" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-      <span class="pill warn">${n(r.sem_funil.vendas)} venda(s) sem funil</span><span class="muted">${money(r.sem_funil.receita)} no período vieram de páginas sem o script.</span>
+      <span class="pill warn">${n(r.sem_funil.vendas)} venda(s) sem funil</span><span class="muted">${money(r.sem_funil.receita)} no período vieram de links que não passam pelas páginas dos funis (grupos de WhatsApp, recuperação, agente da Hotmart...).</span>
       <span class="sp"></span><a class="lk" href="#/hotmart">ver vendas</a></div>` : ''}`;
   $('#novo').onclick = novoFunil; const b2 = $('#novo2'); if (b2) b2.onclick = novoFunil;
   $$('tr[data-href]').forEach(tr => tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href; });
@@ -797,6 +797,9 @@ function abaResumo(f, r, passos, vsls) {
       ${kpi('Receita', money(v.receita), `${delta(v.receita, a.receita)}${v.ticket_medio ? `<span>ticket ${money(v.ticket_medio)}</span>` : ''}`)}
       ${kpi('Reembolsos', n(reemb), reemb && v.aprovadas ? `<span>${pct(100 * reemb / (v.aprovadas + reemb))} das vendas</span>` : '<span>no período</span>')}
     </div>
+    ${r.reserva && Number(r.reserva.vendas) ? `<div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px;padding:12px 16px">
+      <span class="pill">+ ${n(r.reserva.vendas)} venda(s) do produto fora do funil</span>
+      <span class="muted">${money(r.reserva.receita)} de quem comprou sem passar por estas páginas (links direto pro checkout, como os dos grupos de WhatsApp). Não entram nas vendas nem na conversão acima.</span></div>` : ''}
     <div class="grid g2">
       <div class="card"><div class="card-h"><h2>Funil</h2><span class="sp"></span><span class="tiny">visitantes únicos</span></div>
         ${et.length ? funilHtml(linhasFunil(et, passos, vsls), {nome: 'Vendas', sub: money(v.receita), v: v.aprovadas || 0})
