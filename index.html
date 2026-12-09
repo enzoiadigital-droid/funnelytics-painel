@@ -576,11 +576,32 @@ const nomeOp = slug => (INI.operacoes.find(o => o.slug === slug) || {nome: slug}
 
 // ===== visão geral =====
 // opSlug vazio = aba Tudo (todas as operações); com opSlug = Resumo daquela operação (aba da pessoa)
+// Vendas feitas pelos botões de compra dentro do app da Iana (sck "app-<local>-<produto>"): pós-venda, ficam fora dos funis.
+const LOCAIS_APP = {hoje: 'Tela Hoje (cartão "Complete o seu kit")', biblioteca: 'Aba Materiais'};
+function cartaoApp(ap) {
+  if (!ap || !ap.total || !(ap.historico > 0)) return '';
+  const t = ap.total;
+  const linhas = (lista, nome) => lista.length
+    ? lista.map(x => `<tr><td class="l">${esc(nome(x))}</td><td><b>${n(x.vendas)}</b></td><td>${money(x.receita)}</td></tr>`).join('')
+    : '<tr><td class="l tiny" colspan="3">Nenhuma venda neste período.</td></tr>';
+  return `<div class="card mt"><div class="card-h"><h2>Vendas pelo app</h2><span class="sp"></span>
+    <span class="tiny">compras pelos botões do app · não entram em nenhum funil</span></div>
+    <div class="kpis">
+      ${kpi('Vendas', n(t.vendas), '<span>compras aprovadas</span>')}
+      ${kpi('Receita', money(t.receita), t.vendas ? `<span>ticket ${money(t.receita / t.vendas)}</span>` : '')}
+      ${kpi('Reembolsos', n(t.reembolsos), '<span>reembolso ou chargeback</span>')}
+    </div>
+    <div class="grid g2" style="margin-top:14px">
+      <div class="tbl"><table class="ft"><thead><tr><th class="l">Onde clicou</th><th>Vendas</th><th>Receita</th></tr></thead><tbody>${linhas(ap.por_local, x => LOCAIS_APP[x.local] || x.local)}</tbody></table></div>
+      <div class="tbl"><table class="ft"><thead><tr><th class="l">Produto</th><th>Vendas</th><th>Receita</th></tr></thead><tbody>${linhas(ap.por_produto, x => x.produto)}</tbody></table></div>
+    </div></div>`;
+}
 async function telaGeral(silencioso, opSlug) {
   const opSel = opSlug ? INI.operacoes.find(o => o.slug === opSlug) : null;
   if (opSlug && !opSel) { location.replace('#/'); return; }
   crumb(opSel ? `${esc(opSel.nome)} / <b>Resumo</b>` : '<b>Visão geral</b>');
   const r0 = await carrega(() => rpcCache('visao_geral', {de: st.de, ate: st.ate}), silencioso);
+  const ap = await rpcCache('app', {operacao: opSlug || '', de: st.de, ate: st.ate}).catch(() => null);
   const r = opSel ? {...r0, funis: r0.funis.filter(f => f.operacao === opSlug), anterior: r0.anterior.filter(f => f.operacao === opSlug)} : r0;
   const ant = Object.fromEntries(r.anterior.map(f => [f.funil_id, f]));
   const soma = (l) => l.reduce((a, f) => ({v: a.v + f.visitantes, s: a.s + f.vendas, r: a.r + Number(f.receita)}), {v: 0, s: 0, r: 0});
@@ -618,6 +639,7 @@ async function telaGeral(silencioso, opSlug) {
       </tbody></table></div>
       ${nArq ? `<p class="tiny" style="margin:12px 0 0">${n(nArq)} funil(is) arquivado(s) não aparecem nesta lista, mas entram nos totais lá em cima. Eles ficam em “Arquivados” no menu.</p>` : ''}</div>`
     : `<div class="card empty"><b>Nenhum funil ainda</b>Crie um funil, cole o código em cada página e os acessos aparecem aqui.<br><br><button class="btn pri" id="novo2">＋ Criar o primeiro funil</button></div>`}
+    ${cartaoApp(ap)}
     ${!opSel && r.sem_funil && r.sem_funil.vendas ? `<div class="card mt" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
       <span class="pill warn">${n(r.sem_funil.vendas)} venda(s) sem funil</span><span class="muted">${money(r.sem_funil.receita)} no período vieram de links que não passam pelas páginas dos funis (grupos de WhatsApp, recuperação, agente da Hotmart...).</span>
       <span class="sp"></span><a class="lk" href="#/hotmart">ver vendas</a></div>` : ''}`;
